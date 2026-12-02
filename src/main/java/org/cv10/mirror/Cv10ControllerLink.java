@@ -12,7 +12,6 @@ import android.bluetooth.BluetoothGattDescriptor;
 import android.bluetooth.BluetoothGattService;
 import android.bluetooth.BluetoothManager;
 import android.bluetooth.BluetoothProfile;
-import android.bluetooth.BluetoothStatusCodes;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -143,7 +142,9 @@ final class Cv10ControllerLink implements AutoCloseable {
     }
 
     static boolean canConnect(Context context) {
-        return context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED;
+        return ApiCompat.atLeast(ApiCompat.ANDROID_12)
+                ? context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+                : true; // Android 11 uses install-time BLUETOOTH permission, already granted.
     }
 
     private void start() {
@@ -151,7 +152,7 @@ final class Cv10ControllerLink implements AutoCloseable {
         IntentFilter filter = new IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED);
         try {
             // Bluetooth broadcasts can be sent by the Bluetooth app, outside the system UID.
-            context.registerReceiver(adapterState, filter, Context.RECEIVER_EXPORTED);
+            ApiCompat.registerReceiver(context, adapterState, filter, true);
             receiverRegistered = true;
         } catch (SecurityException ignored) {
             // The periodic check in waitForBluetooth also handles missing or restored permission.
@@ -284,8 +285,7 @@ final class Cv10ControllerLink implements AutoCloseable {
                 (characteristic.getProperties() & BluetoothGattCharacteristic.PROPERTY_NOTIFY) == 0) return false;
         BluetoothGattDescriptor cccd = characteristic.getDescriptor(CCCD);
         if (cccd == null || !gatt.setCharacteristicNotification(characteristic, true)) return false;
-        boolean queued = gatt.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
-                == BluetoothStatusCodes.SUCCESS;
+        boolean queued = ApiCompat.writeDescriptor(gatt, cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
         pending = queued ? cccd : null;
         return queued;
     }
@@ -318,7 +318,7 @@ final class Cv10ControllerLink implements AutoCloseable {
         }
         byte[] request = Cv10ControllerCalibration.requestVersion();
         try {
-            boolean queued = gatt.writeCharacteristic(controlWrite, request, writeType) == BluetoothStatusCodes.SUCCESS;
+            boolean queued = ApiCompat.writeCharacteristic(gatt, controlWrite, request, writeType);
             firmwareStatus = queued ? "Firmware query sent" : "Firmware query could not start";
             if (queued) handler.postDelayed(versionTimeout, FIRMWARE_TIMEOUT_MS);
         } catch (SecurityException error) {

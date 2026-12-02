@@ -74,7 +74,7 @@ public final class MirrorService extends Service implements DisplayManager.Displ
 
     private final BroadcastReceiver usbEvents = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
-            UsbDevice device = intent.getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice.class);
+            UsbDevice device = ApiCompat.parcelable(intent, UsbManager.EXTRA_DEVICE, UsbDevice.class);
             if (!Headset.isCv10(device) || ending) return;
             if (UsbManager.ACTION_USB_DEVICE_DETACHED.equals(intent.getAction())) {
                 stop("CV10 USB 已断开");
@@ -99,7 +99,7 @@ public final class MirrorService extends Service implements DisplayManager.Displ
         IntentFilter filter = new IntentFilter(USB_PERMISSION);
         filter.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);
         filter.addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED);
-        registerReceiver(usbEvents, filter, Context.RECEIVER_NOT_EXPORTED);
+        ApiCompat.registerReceiver(this, usbEvents, filter, false);
         receiverRegistered = true;
         displays.registerDisplayListener(this, main);
     }
@@ -112,7 +112,7 @@ public final class MirrorService extends Service implements DisplayManager.Displ
         if (!START.equals(intent.getAction()) || projection != null || ending) return START_NOT_STICKY;
         try {
             startForeground(NOTIFICATION, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
-            Intent consent = intent.getParcelableExtra(CONSENT, Intent.class);
+            Intent consent = ApiCompat.parcelable(intent, CONSENT, Intent.class);
             if (consent == null) throw new IllegalStateException("缺少屏幕共享授权");
             projection = getSystemService(MediaProjectionManager.class)
                     .getMediaProjection(intent.getIntExtra(RESULT, 0), consent);
@@ -181,7 +181,7 @@ public final class MirrorService extends Service implements DisplayManager.Displ
             usbId = device.getDeviceId();
             Intent permission = new Intent(USB_PERMISSION).setPackage(getPackageName());
             usb.requestPermission(device, PendingIntent.getBroadcast(this, usbId, permission,
-                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE));
+                    ApiCompat.pendingIntentFlags(PendingIntent.FLAG_UPDATE_CURRENT)));
         }
     }
 
@@ -199,10 +199,10 @@ public final class MirrorService extends Service implements DisplayManager.Displ
         boolean ambiguous = false;
         for (Display display : displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)) {
             if (!display.isValid() || display.getDisplayId() == Display.DEFAULT_DISPLAY) continue;
+            String product = ApiCompat.productInfoName(display);
             if ("HUAWEIAV03".equalsIgnoreCase(display.getName().trim())
-                    || (display.getDeviceProductInfo() != null
-                    && "HUAWEIAV03".equalsIgnoreCase(display.getDeviceProductInfo().getName()))) return display;
-            if (display.getDeviceProductInfo() == null || bestMode(display, 0) == null) continue;
+                    || "HUAWEIAV03".equalsIgnoreCase(product)) return display;
+            if (product == null || bestMode(display, 0) == null) continue;
             ambiguous |= fallback != null;
             fallback = display;
         }
@@ -453,8 +453,7 @@ public final class MirrorService extends Service implements DisplayManager.Displ
         private void voteForRate() {
             if (surface == null || !surface.isValid()) return;
             try {
-                surface.setFrameRate(requestedRate, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
-                        Surface.CHANGE_FRAME_RATE_ALWAYS);
+                ApiCompat.setFrameRate(surface, requestedRate);
             } catch (IllegalStateException ignored) {
                 // The holder callback will vote again on its replacement surface.
             }

@@ -1,0 +1,70 @@
+name: Build CV10 Projector (Android 11)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
+
+      - name: Build debug APK
+        run: ./gradlew clean assembleDebug --no-daemon --stacktrace
+
+      - name: Verify APK
+        shell: bash
+        run: |
+          set -e
+          APK=$(find build/outputs/apk -type f -name '*.apk' | head -n1)
+          echo "Found APK: $APK"
+          test -f "$APK"
+          ls -lh "$APK"
+          echo "APK_PATH=$APK" >> "$GITHUB_ENV"
+
+      - name: Generate timestamp tag
+        id: stamp
+        shell: bash
+        run: |
+          TAG="android11-$(TZ=Asia/Shanghai date +%Y%m%d-%H%M%S)"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Release tag: $TAG"
+
+      - name: Publish release with APK
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.stamp.outputs.tag }}
+        run: |
+          set -e
+          gh release create "$TAG" "$APK_PATH" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "CV10 Projector · Android 11 ($TAG)" \
+            --notes "Automated build for Android 11 (API 30).
+
+          - minSdk 30 / targetSdk 30, compiled with compileSdk 36 (JDK 17)
+          - High-version APIs guarded at runtime; runs on Android 11 and above
+          - APK: $(basename "$APK_PATH")"

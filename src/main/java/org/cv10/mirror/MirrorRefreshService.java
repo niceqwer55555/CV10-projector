@@ -5,6 +5,9 @@ import android.content.Context;
 import android.os.Binder;
 import android.os.Process;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -52,13 +55,22 @@ public final class MirrorRefreshService extends IMirrorRefresh.Stub {
             try {
                 if (!child.waitFor(2, TimeUnit.SECONDS) || child.exitValue() != 0)
                     throw new IllegalStateException("读取或设置系统刷新率失败");
-                return new String(child.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+                return new String(readAll(child.getInputStream()), StandardCharsets.UTF_8).trim();
             } finally {
                 child.destroyForcibly();
             }
         } catch (Exception failure) {
             throw new IllegalStateException("系统设置服务不可用", failure);
         }
+    }
+
+    /** InputStream#readAllBytes() is Java 9 / Android API 33; keep this compatible with API 30. */
+    private static byte[] readAll(InputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buffer = new byte[4096];
+        int count;
+        while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+        return out.toByteArray();
     }
 
     @Override public void destroy() {

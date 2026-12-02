@@ -14,7 +14,6 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.hardware.display.DisplayManager;
 import android.hardware.usb.UsbManager;
-import android.media.projection.MediaProjectionConfig;
 import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
 import android.os.Bundle;
@@ -181,7 +180,7 @@ public final class MainActivity extends Activity {
             return;
         }
         MediaProjectionManager manager = getSystemService(MediaProjectionManager.class);
-        startActivityForResult(manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay()), CAPTURE);
+        startActivityForResult(ApiCompat.screenCaptureIntent(manager), CAPTURE);
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
@@ -274,9 +273,8 @@ public final class MainActivity extends Activity {
     }
 
     private void scanControllers() {
-        if (checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED
-                || !Cv10ControllerLink.canConnect(this)) {
-            requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN}, BLUETOOTH);
+        if (!ApiCompat.bluetoothGranted(this)) {
+            requestPermissions(ApiCompat.bluetoothPermissions(), BLUETOOTH);
             return;
         }
         stopScan();
@@ -292,7 +290,7 @@ public final class MainActivity extends Activity {
             @Override public void onScanResult(int callbackType, ScanResult result) {
                 if (scan != this || result.getScanRecord() == null) return;
                 String name = result.getScanRecord().getDeviceName();
-                if (name == null && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) {
+                if (name == null) {
                     try { name = result.getDevice().getName(); } catch (SecurityException ignored) {}
                 }
                 if (name != null) name = name.replaceAll("[\\p{Cntrl}]", "").trim();
@@ -341,8 +339,7 @@ public final class MainActivity extends Activity {
     @Override public void onRequestPermissionsResult(int request, String[] names, int[] grants) {
         super.onRequestPermissionsResult(request, names, grants);
         if (request == BLUETOOTH && MirrorService.running != null) MirrorService.running.reloadOptions();
-        if (request == BLUETOOTH && grants.length == 2 && grants[0] == PackageManager.PERMISSION_GRANTED
-                && grants[1] == PackageManager.PERMISSION_GRANTED) scanControllers();
+        if (request == BLUETOOTH && ApiCompat.bluetoothGranted(this)) scanControllers();
     }
 
     private void editAddress() {
@@ -359,8 +356,8 @@ public final class MainActivity extends Activity {
                         return;
                     }
                     setAddress(value);
-                    if (!Cv10ControllerLink.canConnect(this)) {
-                        requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, BLUETOOTH);
+                    if (!ApiCompat.bluetoothGranted(this)) {
+                        requestPermissions(ApiCompat.bluetoothPermissions(), BLUETOOTH);
                     }
                 }).show();
     }
