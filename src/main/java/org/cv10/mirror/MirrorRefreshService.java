@@ -47,7 +47,7 @@ public final class MirrorRefreshService extends IMirrorRefresh.Stub {
     }
 
     private static String settings(String operation, String value) {
-        List<String> args = new ArrayList<>(List.of("/system/bin/cmd", "settings", "--user", "0",
+        List<String> args = new ArrayList<>(java.util.Arrays.asList("/system/bin/cmd", "settings", "--user", "0",
                 operation, "system", "min_refresh_rate"));
         if (value != null) args.add(value);
         try {

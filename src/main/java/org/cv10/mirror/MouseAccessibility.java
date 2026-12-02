@@ -59,8 +59,11 @@ public final class MouseAccessibility extends AccessibilityService {
     }
 
     private void send(GestureDescription.StrokeDescription next, boolean continues) {
-        GestureDescription gesture = new GestureDescription.Builder().setDisplayId(Display.DEFAULT_DISPLAY)
-                .addStroke(next).build();
+        GestureDescription.Builder builder = new GestureDescription.Builder();
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            builder.setDisplayId(Display.DEFAULT_DISPLAY);
+        }
+        GestureDescription gesture = builder.addStroke(next).build();
         busy = true;
         boolean accepted = dispatchGesture(gesture, new GestureResultCallback() {
             @Override public void onCompleted(GestureDescription gesture) {

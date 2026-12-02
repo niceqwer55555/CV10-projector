@@ -54,7 +54,7 @@ public final class Cv10AudioRouteService extends ICv10AudioRoute.Stub {
             for (Map.Entry<Integer, Object> strategy : strategies.entrySet()) {
                 List<Device> preferred = policy.preferred(strategy.getValue());
                 boolean excluded = policy.excluded(strategy.getValue(), target);
-                if (headset ? preferred.equals(List.of(target)) && !excluded : excluded) continue;
+                if (headset ? preferred.equals(java.util.Collections.singletonList(target)) && !excluded : excluded) continue;
                 JSONArray previous = new JSONArray();
                 for (Device device : preferred) previous.put(device.toJson());
                 changes.put(new JSONObject().put("id", strategy.getKey()).put("preferred", previous)
@@ -98,8 +98,8 @@ public final class Cv10AudioRouteService extends ICv10AudioRoute.Stub {
                 if (!policy.preferred(strategy).equals(previous) || policy.excluded(strategy, target) != excluded)
                     return false;
                 if (headset) {
-                    if (!policy.writePreferred(strategy, List.of(target))) return false;
-                    if (!policy.preferred(strategy).equals(List.of(target))) return false;
+                    if (!policy.writePreferred(strategy, java.util.Collections.singletonList(target))) return false;
+                    if (!policy.preferred(strategy).equals(java.util.Collections.singletonList(target))) return false;
                 } else if (!policy.writeExcluded(strategy, target, true) || !policy.excluded(strategy, target)) {
                     return false;
                 }
@@ -119,7 +119,7 @@ public final class Cv10AudioRouteService extends ICv10AudioRoute.Stub {
         boolean currentExcluded = policy.excluded(strategy, target);
         if (headset) {
             // Keep any choice Samsung's output picker or another client made after us.
-            if (!current.equals(List.of(target)) || currentExcluded) return true;
+            if (!current.equals(java.util.Collections.singletonList(target)) || currentExcluded) return true;
             if (!current.equals(previous) && !policy.writePreferred(strategy, previous)) return false;
             return !excluded || policy.writeExcluded(strategy, target, true);
         }

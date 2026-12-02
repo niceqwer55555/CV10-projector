@@ -12,7 +12,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
-import android.content.pm.ServiceInfo;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
 import android.hardware.display.DisplayManager;
@@ -32,7 +31,6 @@ import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.Window;
-import android.view.WindowInsets;
 import android.view.WindowManager;
 
 public final class MirrorService extends Service implements DisplayManager.DisplayListener {
@@ -111,7 +109,7 @@ public final class MirrorService extends Service implements DisplayManager.Displ
         }
         if (!START.equals(intent.getAction()) || projection != null || ending) return START_NOT_STICKY;
         try {
-            startForeground(NOTIFICATION, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+            ApiCompat.startForeground(this, NOTIFICATION, notification());
             Intent consent = ApiCompat.parcelable(intent, CONSENT, Intent.class);
             if (consent == null) throw new IllegalStateException("缺少屏幕共享授权");
             projection = getSystemService(MediaProjectionManager.class)
@@ -372,12 +370,12 @@ public final class MirrorService extends Service implements DisplayManager.Displ
             int flags = WindowManager.LayoutParams.FLAG_FULLSCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                     | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
             if (overlay) {
-                Context target = createDisplayContext(display).createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null);
+                Context target = ApiCompat.overlayWindowContext(createDisplayContext(display));
                 manager = target.getSystemService(WindowManager.class);
                 view = createSurface(target);
                 WindowManager.LayoutParams params = new WindowManager.LayoutParams(-1, -1,
                         WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, flags, PixelFormat.OPAQUE);
-                params.setFitInsetsTypes(0);
+                ApiCompat.clearFitInsetsTypes(params);
                 params.setTitle("CV10 Mirror");
                 manager.addView(view, params);
             } else {
@@ -386,15 +384,14 @@ public final class MirrorService extends Service implements DisplayManager.Displ
                 window.addFlags(flags | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
                 WindowManager.LayoutParams params = window.getAttributes();
                 params.width = params.height = -1;
-                params.setFitInsetsTypes(0);
+                ApiCompat.clearFitInsetsTypes(params);
                 params.setTitle("CV10 Mirror");
                 window.setAttributes(params);
                 view = createSurface(presentation.getContext());
                 presentation.setContentView(view);
                 presentation.show();
             }
-            var insets = view.getWindowInsetsController();
-            if (insets != null) insets.hide(WindowInsets.Type.systemBars());
+            ApiCompat.hideSystemBars(view);
             updateMode(requested);
         }
 

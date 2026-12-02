@@ -8,10 +8,10 @@ android {
 
     defaultConfig {
         applicationId 'org.cv10.mirror'
-        minSdk 30
-        targetSdk 30
-        versionCode 6
-        versionName '0.1.5-android11'
+        minSdk 29
+        targetSdk 29
+        versionCode 7
+        versionName '0.1.5-android10'
     }
     buildFeatures { aidl true }
     compileOptions {

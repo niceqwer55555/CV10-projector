@@ -23,7 +23,6 @@ import android.provider.Settings;
 import android.text.InputFilter;
 import android.view.Display;
 import android.view.View;
-import android.view.WindowInsets;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -66,8 +65,8 @@ public final class MainActivity extends Activity {
         int padding = dp(20);
         body.setPadding(padding, padding, padding, padding);
         scroll.setOnApplyWindowInsetsListener((view, insets) -> {
-            var reserved = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            view.setPadding(reserved.left, reserved.top, reserved.right, reserved.bottom);
+            int[] reserved = ApiCompat.systemBarInsets(insets);
+            view.setPadding(reserved[0], reserved[1], reserved[2], reserved[3]);
             return insets;
         });
         scroll.addView(body);
@@ -227,7 +226,7 @@ public final class MainActivity extends Activity {
     }
 
     private void audioChoices() {
-        var values = java.util.List.of("", "headset", "exclude");
+        var values = java.util.Arrays.asList("", "headset", "exclude");
         choose("佩戴后媒体输出（需要 Shizuku）", new String[]{"保留系统路由", "优先 CV10 扬声器", "由系统选择其他输出"},
                 values.indexOf(options.getString(MirrorApp.AUDIO, "")),
                 index -> options.edit().putString(MirrorApp.AUDIO, values.get(index)).apply());
