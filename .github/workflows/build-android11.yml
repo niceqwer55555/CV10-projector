@@ -1,4 +1,4 @@
-name: Build CV10 Projector (Android 11)
+name: Build CV10 Projector (Android 10/11+)
 
 on:
   workflow_dispatch:
@@ -38,23 +38,32 @@ jobs:
           yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
           "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0"
 
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle', '**/gradle-wrapper.properties', '**/gradle.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
       - name: Build debug APK
         shell: bash
         run: |
-          # Maven Central 偶发 429，失败时重试最多 3 次
-          for attempt in 1 2 3; do
+          # Maven Central 偶发 429；使用 Gradle 缓存并在失败时退避重试（不用 --refresh-dependencies）
+          for attempt in 1 2 3 4 5; do
             echo "=== 构建尝试 $attempt ==="
-            if ./gradlew clean assembleDebug --no-daemon --stacktrace --refresh-dependencies; then
+            if ./gradlew clean assembleDebug --no-daemon --stacktrace; then
               echo "构建成功"
               exit 0
             fi
             echo "构建失败，等待后重试..."
-            sleep 30
+            sleep 60
           done
-          echo "构建连续失败 3 次" >&2
+          echo "构建连续失败 5 次" >&2
           exit 1
 
       - name: Verify APK
@@ -71,7 +80,7 @@ jobs:
         id: stamp
         shell: bash
         run: |
-          TAG="android11-$(TZ=Asia/Shanghai date +%Y%m%d-%H%M%S)"
+          TAG="android10-$(TZ=Asia/Shanghai date +%Y%m%d-%H%M%S)"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "Release tag: $TAG"
 
@@ -84,9 +93,10 @@ jobs:
           set -e
           gh release create "$TAG" "$APK_PATH" \
             --repo "$GITHUB_REPOSITORY" \
-            --title "CV10 Projector · Android 11 ($TAG)" \
-            --notes "Automated build for Android 11 (API 30).
+            --title "CV10 Projector · Android 10+ ($TAG)" \
+            --notes "Automated build for Android 10 (API 29) and above.
 
-          - minSdk 30 / targetSdk 30, compiled with compileSdk 36 (JDK 17)
-          - High-version APIs guarded at runtime; runs on Android 11 and above
+          - minSdk 29 / targetSdk 29, compiled with compileSdk 36 (JDK 17)
+          - API 30+ calls guarded at runtime (frame rate, insets, window context, etc.)
+          - V1+V2+V3 signatures for wide installer compatibility
           - APK: $(basename "$APK_PATH")"
