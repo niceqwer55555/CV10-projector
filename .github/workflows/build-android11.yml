@@ -42,7 +42,20 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Build debug APK
-        run: ./gradlew clean assembleDebug --no-daemon --stacktrace
+        shell: bash
+        run: |
+          # Maven Central 偶发 429，失败时重试最多 3 次
+          for attempt in 1 2 3; do
+            echo "=== 构建尝试 $attempt ==="
+            if ./gradlew clean assembleDebug --no-daemon --stacktrace --refresh-dependencies; then
+              echo "构建成功"
+              exit 0
+            fi
+            echo "构建失败，等待后重试..."
+            sleep 30
+          done
+          echo "构建连续失败 3 次" >&2
+          exit 1
 
       - name: Verify APK
         shell: bash
