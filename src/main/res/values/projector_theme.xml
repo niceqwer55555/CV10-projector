@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="projector_background">#101419</color>
+    <color name="projector_panel">#1A2026</color>
+    <color name="projector_control">#242C34</color>
+    <color name="projector_outline">#333E47</color>
+    <color name="projector_text">#F2F5F7</color>
+    <color name="projector_muted">#A9B4BE</color>
+    <color name="projector_disabled">#858D80</color>
+    <color name="projector_accent">#D6F76F</color>
+    <color name="projector_ink">#18210C</color>
+    <color name="projector_stop">#F28C8C</color>
+    <color name="projector_stop_ink">#2B1317</color>
+    <color name="projector_ripple">#30D6F76F</color>
+    <color name="projector_dark_ripple">#33101419</color>
+
+    <style name="ProjectorTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/projector_background</item>
+        <item name="android:statusBarColor">@color/projector_background</item>
+        <item name="android:navigationBarColor">@color/projector_panel</item>
+        <item name="android:colorAccent">@color/projector_accent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>

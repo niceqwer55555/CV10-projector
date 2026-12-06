@@ -1,6 +1,11 @@
 plugins {
     id 'com.android.application' version '8.13.2'
 }
+def armAbis = ['arm64-v8a', 'armeabi-v7a']
+def selectedAbi = providers.gradleProperty('cv10Abi').orNull
+if (selectedAbi != null && !armAbis.contains(selectedAbi)) {
+    throw new GradleException("cv10Abi must be one of ${armAbis.join(', ')}")
+}
 android {
     namespace 'org.cv10.mirror'
     compileSdk 36
@@ -10,15 +15,24 @@ android {
         applicationId 'org.cv10.mirror'
         minSdk 29
         targetSdk 29
-        versionCode 7
-        versionName '0.1.5-android10'
+        versionCode 15
+        versionName '0.1.9-android10'
+        ndk { abiFilters.addAll(selectedAbi == null ? armAbis : [selectedAbi]) }
+    }
+    androidResources { noCompress += 'tflite' }
+    // The HTP loader locates its DSP libraries next to the delegate on disk.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            excludes += ['**/libQnnGpu.so', '**/libQnnDsp*.so']
+        }
     }
     buildFeatures { aidl true }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
-    // 兼容 Android 11 及部分国产 ROM / 第三方安装器：同时启用 V1+V2+V3 签名
+    // 兼容 Android 10 及部分国产 ROM / 第三方安装器：同时启用 V1+V2+V3 签名
     signingConfigs {
         debug {
             storeFile file('debug.keystore')
@@ -39,4 +53,9 @@ android {
 dependencies {
     implementation 'dev.rikka.shizuku:api:13.1.5'
     implementation 'dev.rikka.shizuku:provider:13.1.5'
+    implementation 'com.google.ai.edge.litert:litert:1.4.2'
+    implementation 'com.google.ai.edge.litert:litert-gpu:1.4.2'
+    implementation 'com.google.ai.edge.litert:litert-gpu-api:1.4.2'
+    implementation 'com.qualcomm.qti:qnn-litert-delegate:2.51.0'
+    implementation 'com.qualcomm.qti:qnn-runtime:2.51.0'
 }

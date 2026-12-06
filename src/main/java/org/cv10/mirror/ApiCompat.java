@@ -193,4 +193,15 @@ final class ApiCompat {
         }
         return context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
     }
+
+    /** Android 10 BLE scanning needs fine location; Android 12+ needs BLUETOOTH_SCAN/CONNECT. */
+    static boolean bluetoothScanReady(Context context) {
+        return bluetoothGranted(context) && canConnect(context);
+    }
+
+    static boolean canConnect(Context context) {
+        if (Build.VERSION.SDK_INT >= ANDROID_12)
+            return context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED;
+        return true; // BLUETOOTH is an install-time permission on Android 10/11.
+    }
 }

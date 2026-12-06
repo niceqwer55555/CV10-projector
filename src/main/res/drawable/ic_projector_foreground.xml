@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path
+        android:fillColor="@color/projector_accent"
+        android:fillType="evenOdd"
+        android:pathData="M30 34 C43 42 65 42 78 34 Q80 33 80 36 V58 Q80 60 78 61 C65 69 43 69 30 61 Q28 60 28 58 V36 Q28 33 30 34 Z M37 45 C48 49 60 49 71 45 V55 C60 60 48 60 37 55 Z"/>
+    <path
+        android:fillColor="@color/projector_accent"
+        android:pathData="M54 74 L64 84 H44 Z"/>
+</vector>

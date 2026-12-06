@@ -10,6 +10,8 @@ final class Cv10ControllerReport {
     static final int VOLUME_UP = 0x08;
     static final int HOME = 0x10;
     static final int BACK = 0x20;
+    static final int TOUCH_JITTER_RADIUS = 3;
+    private static final int BUTTON_MASK = TRIGGER | CONFIRM | VOLUME_DOWN | VOLUME_UP | HOME | BACK;
 
     final int buttons;
     final float x, y, z, w;
@@ -20,7 +22,8 @@ final class Cv10ControllerReport {
     final boolean figureEightDone, stillnessDone;
 
     private Cv10ControllerReport(byte[] data) {
-        buttons = data[0] & 0xff;
+        // Some CF20 reports set the upper bits even while all physical buttons are released.
+        buttons = data[0] & BUTTON_MASK;
         x = s16be(data, 1) / 32767f;
         y = -s16be(data, 3) / 32767f;
         z = s16be(data, 7) / 32767f;
@@ -50,6 +53,11 @@ final class Cv10ControllerReport {
 
     boolean isPressed(int mask) {
         return (buttons & mask) != 0;
+    }
+
+    // Keep the last position inside the sensor's noise band and pass through motion beyond it.
+    static int stableTouchCoordinate(int previous, int sample) {
+        return Math.max(sample - TOUCH_JITTER_RADIUS, Math.min(previous, sample + TOUCH_JITTER_RADIUS));
     }
 
     boolean isTouched() {

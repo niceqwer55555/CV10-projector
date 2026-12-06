@@ -36,7 +36,6 @@ import android.view.WindowManager;
 public final class MirrorService extends Service implements DisplayManager.DisplayListener {
     static final String START = "org.cv10.mirror.START";
     static final String STOP = "org.cv10.mirror.STOP";
-    static final String USB_PERMISSION = "org.cv10.mirror.USB_PERMISSION";
     static final String CONSENT = "consent";
     static final String RESULT = "result";
     static final String PREFER_OVERLAY = "useOverlay";
@@ -49,7 +48,32 @@ public final class MirrorService extends Service implements DisplayManager.Displ
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable removed = () -> stop("CV10 外屏已断开");
-    private final SharedPreferences.OnSharedPreferenceChangeListener optionsChanged = (p, k) -> applyOptions();
+    private final SharedPreferences.OnSharedPreferenceChangeListener optionsChanged = (p, key) -> {
+        if (key == null) {
+            applyOptions();
+            return;
+        }
+        switch (key) {
+            case MirrorApp.HEAD_MODE, MirrorApp.RETURN_SPEED, MirrorApp.RETURN_DELAY_MS, MirrorApp.PORTRAIT_SIZE,
+                    MirrorApp.LANDSCAPE_SIZE, MirrorApp.PORTRAIT_HEIGHT_OFFSET, MirrorApp.LANDSCAPE_HEIGHT_OFFSET,
+                    MirrorApp.VIEW_DISTANCE, MirrorApp.SURROUND_ANGLE,
+                    CalibrationPresets.ACTIVE, StereoOptions.MODE, StereoOptions.VIDEO_MODEL, StereoOptions.GAME_MODEL,
+                    StereoOptions.VIDEO_STRENGTH, StereoOptions.GAME_STRENGTH, StereoOptions.IPD_MM,
+                    StereoOptions.VIDEO_POPOUT, StereoOptions.GAME_POPOUT,
+                    MirrorApp.AMBIENT_LIGHT, MirrorApp.AMBIENT_LIFT_DARK, MirrorApp.AMBIENT_SAMPLE, MirrorApp.AMBIENT_GAIN,
+                    MirrorApp.AMBIENT_RELATIVE_WIDTH, MirrorApp.AMBIENT_ANGLE, MirrorApp.AMBIENT_WIDTH -> applyPictureOptions();
+            case MirrorApp.SHOW_TOUCHES, MirrorApp.AUDIO -> applySessionSettings();
+            case MirrorApp.CF20_PAD_SPEED, MirrorApp.CF20_TRIGGER_ANGLE_TENTHS -> applyMouseOptions();
+            case MirrorApp.HEADSET_BRIGHTNESS, MirrorApp.FAVORITE_SETTINGS, CalibrationPresets.NAMES -> { }
+            default -> {
+                if (key.startsWith(CalibrationPresets.PROFILE_PREFIX)) {
+                    if (key.equals(CalibrationPresets.PROFILE_PREFIX + CalibrationPresets.selected(p))) {
+                        applyPictureOptions();
+                    }
+                } else applyOptions();
+            }
+        }
+    };
     private DisplayManager displays;
     private UsbManager usb;
     private SharedPreferences options;
@@ -61,9 +85,11 @@ public final class MirrorService extends Service implements DisplayManager.Displ
     private Headset headset;
     private ControllerMouse mouse;
     private String mouseAddress = "";
-    private int sourceWidth, sourceHeight, usbId = -1, captureWidth, captureHeight;
-    private boolean ending, receiverRegistered, sessionStarted;
+    private int sourceWidth, sourceHeight, promptedUsbId = -1, captureWidth, captureHeight, captureGeneration;
+    private boolean ending, receiverRegistered, sessionStarted, capturePending, outputUpdatePending, headsetStartPending;
     private CalibrationPattern calibration = CalibrationPattern.NONE;
+    private CalibrationPattern calibrationBeforeEditing;
+    private ControlPointCalibration.Preview calibrationPreview;
 
     private final MediaProjection.Callback projectionCallbacks = new MediaProjection.Callback() {
         @Override public void onStop() { stop("屏幕共享已结束"); }
@@ -76,11 +102,8 @@ public final class MirrorService extends Service implements DisplayManager.Displ
             if (!Headset.isCv10(device) || ending) return;
             if (UsbManager.ACTION_USB_DEVICE_DETACHED.equals(intent.getAction())) {
                 stop("CV10 USB 已断开");
-            } else if (usb.hasPermission(device)) {
-                startHeadset(device);
-            } else {
-                state = "未授予 CV10 USB 权限。开屏、佩戴检测和防抖可能不可用";
-                Log.i(TAG, state);
+            } else if (UsbManager.ACTION_USB_DEVICE_ATTACHED.equals(intent.getAction())) {
+                attachHeadset(device);
             }
         }
     };
@@ -94,8 +117,7 @@ public final class MirrorService extends Service implements DisplayManager.Displ
         options = MirrorApp.options(this);
         settings = ((MirrorApp) getApplication()).settings;
         options.registerOnSharedPreferenceChangeListener(optionsChanged);
-        IntentFilter filter = new IntentFilter(USB_PERMISSION);
-        filter.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);
+        IntentFilter filter = new IntentFilter(UsbManager.ACTION_USB_DEVICE_DETACHED);
         filter.addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED);
         ApiCompat.registerReceiver(this, usbEvents, filter, false);
         receiverRegistered = true;
@@ -118,13 +140,12 @@ public final class MirrorService extends Service implements DisplayManager.Displ
             projection.registerCallback(projectionCallbacks, main);
             running = this;
             state = "正在连接 CV10 外屏";
-            renderer = new MirrorRenderer(main, this::stop);
+            renderer = new MirrorRenderer(this, main, this::stop);
             Display phone = displays.getDisplay(Display.DEFAULT_DISPLAY);
             Point size = new Point();
             phone.getRealSize(size);
             resize(size.x, size.y);
-            renderer.prepare(captureWidth, captureHeight, this::startCapture);
-            attachHeadset();
+            attachHeadset(Headset.find(usb));
         } catch (RuntimeException failure) {
             Log.e(TAG, "Start projection", failure);
             stop("无法启动投屏：" + failure.getMessage());
@@ -150,17 +171,58 @@ public final class MirrorService extends Service implements DisplayManager.Displ
     }
 
     private void resize(int width, int height) {
-        if (width <= 1 || height <= 1) return;
+        if (ending || width <= 1 || height <= 1) return;
         sourceWidth = width;
         sourceHeight = height;
         float scale = Math.min(1f, 1920f / Math.max(width, height));
-        captureWidth = Math.max(2, Math.round(width * scale));
-        captureHeight = Math.max(2, Math.round(height * scale));
-        if (renderer != null) renderer.resize(captureWidth, captureHeight);
-        if (captureDisplay != null) captureDisplay.resize(captureWidth, captureHeight, getResources().getConfiguration().densityDpi);
-        if (mouse != null) mouse.source(width, height, rotation());
+        int nextWidth = Math.max(2, Math.round(width * scale));
+        int nextHeight = Math.max(2, Math.round(height * scale));
+        boolean changed = captureWidth != nextWidth || captureHeight != nextHeight;
+        if (changed) captureGeneration++;
+        updateMouseSource();
+        if (!changed) return;
+        captureWidth = nextWidth;
+        captureHeight = nextHeight;
         Log.i(TAG, "Phone capture " + width + "x" + height + " -> " + captureWidth + "x" + captureHeight
                 + " rotation=" + rotation());
+        if (!capturePending) requestCaptureSurface();
+    }
+
+    private void requestCaptureSurface() {
+        int width = captureWidth, height = captureHeight, generation = captureGeneration;
+        capturePending = true;
+        try {
+            // Keep the projection session, but start a fresh queue for the new aspect ratio.
+            if (captureDisplay != null) captureDisplay.setSurface(null);
+            renderer.capture(width, height, generation, surface -> {
+                if (ending) return;
+                capturePending = false;
+                if (generation != captureGeneration) {
+                    requestCaptureSurface();
+                    return;
+                }
+                if (captureDisplay == null) {
+                    capturePending = true;
+                    settings.duringDisplayChange(() -> {
+                        if (ending) return;
+                        capturePending = false;
+                        if (generation == captureGeneration) startCapture(surface);
+                        else requestCaptureSurface();
+                    });
+                    return;
+                }
+                try {
+                    captureDisplay.resize(width, height, getResources().getConfiguration().densityDpi);
+                    captureDisplay.setSurface(surface);
+                } catch (RuntimeException failure) {
+                    Log.e(TAG, "Resize capture", failure);
+                    stop("无法调整手机画面：" + failure.getMessage());
+                }
+            });
+        } catch (RuntimeException failure) {
+            Log.e(TAG, "Detach capture", failure);
+            stop("无法调整手机画面：" + failure.getMessage());
+        }
     }
 
     private int rotation() {
@@ -168,27 +230,32 @@ public final class MirrorService extends Service implements DisplayManager.Displ
         return phone == null ? 0 : phone.getRotation();
     }
 
-    private void attachHeadset() {
-        UsbDevice device = Headset.find(usb);
-        if (device == null || headset != null) return;
+    private void attachHeadset(UsbDevice device) {
+        if (device == null || headset != null || renderer == null || ending) return;
         if (usb.hasPermission(device)) {
             startHeadset(device);
-            return;
-        }
-        if (usbId != device.getDeviceId()) {
-            usbId = device.getDeviceId();
-            Intent permission = new Intent(USB_PERMISSION).setPackage(getPackageName());
-            usb.requestPermission(device, PendingIntent.getBroadcast(this, usbId, permission,
-                    ApiCompat.pendingIntentFlags(PendingIntent.FLAG_UPDATE_CURRENT)));
+        } else if (promptedUsbId != device.getDeviceId()) {
+            promptedUsbId = device.getDeviceId();
+            ((MirrorApp) getApplication()).usbPermission.request(device);
         }
     }
 
-    private void startHeadset(UsbDevice device) {
-        if (headset == null && renderer != null) {
+    void startHeadset(UsbDevice device) {
+        if (headset != null || headsetStartPending || renderer == null || ending) return;
+        headsetStartPending = true;
+        settings.duringDisplayChange(() -> {
+            headsetStartPending = false;
+            if (ending) return;
             headset = new Headset(usb, device, renderer,
-                    wear -> main.post(() -> { if (!ending) settings.wear(wear); }),
-                    options.getBoolean(MirrorApp.FOLLOW, false) && calibration == CalibrationPattern.NONE);
-        }
+                    wear -> main.post(() -> wearChanged(wear)), tracksHead(), MirrorApp.headsetBrightness(options));
+        });
+    }
+
+    private void wearChanged(int wear) {
+        if (ending) return;
+        settings.wear(wear);
+        if (wear == Headset.WORN && MirrorApp.headMode(options) == MirrorApp.HeadMode.FOLLOW
+                && calibration == CalibrationPattern.NONE) recenter();
     }
 
     static Display findGlasses(Context context) {
@@ -197,10 +264,10 @@ public final class MirrorService extends Service implements DisplayManager.Displ
         boolean ambiguous = false;
         for (Display display : displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)) {
             if (!display.isValid() || display.getDisplayId() == Display.DEFAULT_DISPLAY) continue;
-            String product = ApiCompat.productInfoName(display);
+            String productInfo = ApiCompat.productInfoName(display);
             if ("HUAWEIAV03".equalsIgnoreCase(display.getName().trim())
-                    || "HUAWEIAV03".equalsIgnoreCase(product)) return display;
-            if (product == null || bestMode(display, 0) == null) continue;
+                    || "HUAWEIAV03".equalsIgnoreCase(productInfo)) return display;
+            if (productInfo == null || bestMode(display, 0) == null) continue;
             ambiguous |= fallback != null;
             fallback = display;
         }
@@ -222,6 +289,26 @@ public final class MirrorService extends Service implements DisplayManager.Displ
     }
 
     private void attachDisplay() {
+        if (ending || captureDisplay == null || outputUpdatePending) return;
+        Display glass = findGlasses(this);
+        boolean overlay = options.getBoolean(PREFER_OVERLAY, true) && Settings.canDrawOverlays(this);
+        Display.Mode preferred = glass == null ? null : bestMode(glass, options.getInt(MirrorApp.PANEL, 0));
+        int modeId = preferred == null ? 0 : preferred.getModeId();
+        boolean changed = glass == null ? output != null : output == null
+                || output.display.getDisplayId() != glass.getDisplayId() || output.overlay != overlay
+                || output.modeId != modeId;
+        if (!changed) {
+            updateDisplay();
+            return;
+        }
+        outputUpdatePending = true;
+        settings.duringDisplayChange(() -> {
+            outputUpdatePending = false;
+            updateDisplay();
+        });
+    }
+
+    private void updateDisplay() {
         if (ending || captureDisplay == null) return;
         Display glass = findGlasses(this);
         if (glass == null) {
@@ -267,41 +354,94 @@ public final class MirrorService extends Service implements DisplayManager.Displ
 
     void toggleCalibration(CalibrationPattern pattern) {
         calibration = calibration == pattern ? CalibrationPattern.NONE : pattern;
-        applyOptions();
+        applyPictureOptions();
     }
+
+    void previewCalibration(ControlPointCalibration.Preview preview) {
+        if (calibrationPreview == null) calibrationBeforeEditing = calibration;
+        calibrationPreview = preview;
+        calibration = CalibrationPattern.CONTROL_POINTS;
+        applyPictureOptions();
+    }
+
+    void finishCalibration() {
+        if (calibrationPreview == null) return;
+        calibrationPreview = null;
+        calibration = calibrationBeforeEditing;
+        applyPictureOptions();
+    }
+
     CalibrationPattern calibration() { return calibration; }
     void recenter() { if (renderer != null) renderer.recenter(); }
     void reloadOptions() { applyOptions(); }
     double submitHz() { return renderer == null ? -1 : renderer.submitHz; }
+    String stereoStatus() { return renderer == null ? "" : renderer.stereoStatus; }
     String controllerStatus() {
         return mouse == null ? "等待蓝牙授权" : mouse.status();
     }
 
+    private void applySessionSettings() {
+        if (!ending) settings.refresh();
+    }
+
+    private void applyPictureOptions() {
+        if (renderer == null || ending) return;
+        MirrorApp.HeadMode mode = MirrorApp.headMode(options);
+        ControlPointCalibration.Preview correction = calibrationPreview != null ? calibrationPreview
+                : new ControlPointCalibration.Preview(CalibrationPresets.active(options), -1);
+        renderer.options(mode, calibration,
+                MirrorApp.screenSize(options, MirrorApp.PORTRAIT_SIZE),
+                MirrorApp.screenSize(options, MirrorApp.LANDSCAPE_SIZE),
+                MirrorApp.heightOffset(options, MirrorApp.PORTRAIT_HEIGHT_OFFSET),
+                MirrorApp.heightOffset(options, MirrorApp.LANDSCAPE_HEIGHT_OFFSET),
+                MirrorApp.surroundAngle(options), options.getInt(MirrorApp.VIEW_DISTANCE, 0),
+                MirrorApp.ambientOptions(options), StereoOptions.read(options),
+                options.getInt(MirrorApp.RETURN_SPEED, Stabilizer.DEFAULT_RETURN_SPEED),
+                options.getInt(MirrorApp.RETURN_DELAY_MS, Stabilizer.DEFAULT_RETURN_DELAY_MS), correction);
+        if (headset != null) headset.setTracking(tracksHead());
+        if (mouse != null) mouse.setCalibration(calibration != CalibrationPattern.NONE);
+    }
+
+    private boolean tracksHead() {
+        return calibration == CalibrationPattern.NONE &&
+                (mouse != null || MirrorApp.headMode(options) != MirrorApp.HeadMode.FIXED);
+    }
+
     private void applyOptions() {
         if (renderer == null || ending) return;
-        boolean follow = options.getBoolean(MirrorApp.FOLLOW, false);
-        renderer.options(follow, calibration, options.getInt(MirrorApp.COMPENSATION_PX, 0),
-                options.getInt(MirrorApp.SCREEN_SIZE, Optics.DEFAULT_SCREEN_SIZE),
-                options.getInt(MirrorApp.RETURN_SPEED, Stabilizer.DEFAULT_RETURN_SPEED));
-        if (headset != null) headset.setTracking(follow && calibration == CalibrationPattern.NONE);
+        applyPictureOptions();
         String address = options.getString(MirrorApp.CF20, "");
         if (!Cv10ControllerLink.canConnect(this)) address = "";
         if (!address.equals(mouseAddress)) {
             if (mouse != null) mouse.close();
             mouseAddress = address;
             mouse = address.isEmpty() ? null : new ControllerMouse(this, address, renderer, main);
-            if (mouse != null) mouse.source(sourceWidth, sourceHeight, rotation());
+            if (mouse != null) {
+                updateMouseSource();
+                mouse.setCalibration(calibration != CalibrationPattern.NONE);
+            }
         }
-        if (mouse != null) mouse.setCalibration(calibration != CalibrationPattern.NONE);
-        settings.refresh();
+        applyMouseOptions();
+        if (headset != null) headset.setTracking(tracksHead());
         attachDisplay();
+        settings.refresh();
     }
 
-    @Override public void onDisplayAdded(int id) { attachDisplay(); attachHeadset(); }
+    private void applyMouseOptions() {
+        if (mouse == null) return;
+        mouse.setPadSpeed(options.getInt(MirrorApp.CF20_PAD_SPEED, ControllerMouse.DEFAULT_PAD_SPEED));
+        mouse.setTriggerAngleTenths(MirrorApp.triggerAngleTenths(options));
+    }
+
+    private void updateMouseSource() {
+        if (mouse != null) mouse.source(sourceWidth, sourceHeight, rotation(), captureGeneration);
+    }
+
+    @Override public void onDisplayAdded(int id) { attachDisplay(); attachHeadset(Headset.find(usb)); }
     @Override public void onDisplayRemoved(int id) { attachDisplay(); }
     @Override public void onDisplayChanged(int id) {
         if (id == Display.DEFAULT_DISPLAY) {
-            if (mouse != null) mouse.source(sourceWidth, sourceHeight, rotation());
+            updateMouseSource();
         } else {
             attachDisplay();
         }
@@ -324,30 +464,34 @@ public final class MirrorService extends Service implements DisplayManager.Displ
         if (ending) return;
         state = reason;
         Log.i(TAG, reason);
-        cleanup();
-        stopForeground(STOP_FOREGROUND_REMOVE);
-        stopSelf();
+        cleanup(() -> {
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            stopSelf();
+        });
     }
 
-    private void cleanup() {
+    private void cleanup(Runnable complete) {
         if (ending) return;
         ending = true;
         running = null;
         main.removeCallbacks(removed);
-        if (sessionStarted) settings.session(false);
-        if (mouse != null) mouse.close();
-        if (headset != null) headset.close();
-        if (output != null) output.close();
-        if (captureDisplay != null) captureDisplay.release();
-        if (projection != null) {
-            projection.unregisterCallback(projectionCallbacks);
-            projection.stop();
-        }
-        if (renderer != null) renderer.close();
+        settings.duringDisplayChange(() -> {
+            if (mouse != null) mouse.close();
+            if (headset != null) headset.close();
+            if (output != null) output.close();
+            if (captureDisplay != null) captureDisplay.release();
+            if (projection != null) {
+                projection.unregisterCallback(projectionCallbacks);
+                projection.stop();
+            }
+            if (renderer != null) renderer.close();
+            if (sessionStarted) settings.session(false);
+            if (complete != null) complete.run();
+        });
     }
 
     @Override public void onDestroy() {
-        cleanup();
+        cleanup(null);
         options.unregisterOnSharedPreferenceChangeListener(optionsChanged);
         displays.unregisterDisplayListener(this);
         if (receiverRegistered) unregisterReceiver(usbEvents);

@@ -1,3 +1,11 @@
 <resources>
     <string name="mouse_description">投屏时将 CF20 操作转成手机的触摸、返回和主页动作。</string>
+    <string name="slider_value">%1$d%2$s</string>
+    <string name="slider_angle_value">%1$.1f°</string>
+    <string name="control_point_index">第 %1$d 行，第 %2$d 列</string>
+    <string name="control_point_readout">第 %1$d 行 · 第 %2$d 列　横 %3$.1f%%　纵 %4$.1f%%</string>
+    <string name="shizuku_start">请在 Shizuku 中通过无线调试启动服务，也可使用下方的系统授权入口。</string>
+    <string name="shizuku_disconnected">Shizuku 服务未连接</string>
+    <string name="shizuku_denied">尚未授权 Shizuku，可使用系统授权入口。</string>
+    <string name="permissions_retained">已有系统授权仍然有效。</string>
 </resources>

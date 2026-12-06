@@ -9,6 +9,16 @@ record Orientation(double x, double y, double z, double w) {
         return norm > 0 ? new Orientation(x/norm, y/norm, z/norm, w/norm) : IDENTITY;
     }
 
+    static Orientation fromYawPitch(double yaw, double pitch) {
+        double sy = Math.sin(yaw / 2), cy = Math.cos(yaw / 2);
+        double sp = Math.sin(pitch / 2), cp = Math.cos(pitch / 2);
+        return new Orientation(cy * sp, sy * cp, -sy * sp, cy * cp);
+    }
+
+    static Orientation towards(double x, double y) {
+        return fromYawPitch(-Math.atan(x), -Math.atan2(y, Math.hypot(1, x)));
+    }
+
     Orientation inverse() { return new Orientation(-x, -y, -z, w); }
 
     Orientation times(Orientation b) {

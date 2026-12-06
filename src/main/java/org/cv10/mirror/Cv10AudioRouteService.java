@@ -36,12 +36,22 @@ public final class Cv10AudioRouteService extends ICv10AudioRoute.Stub {
         return Binder.clearCallingIdentity();
     }
 
-    @Override public String plan(int headsetDeviceId, boolean headset) {
+    @Override public String plan(int headsetDeviceId, boolean prefer) {
+        return plan(headsetDeviceId, prefer, false);
+    }
+
+    @Override public String planPhoneSpeaker() {
+        return plan(-1, true, true);
+    }
+
+    private String plan(int headsetDeviceId, boolean prefer, boolean phoneSpeaker) {
         long identity = shellIdentity();
         try {
             Device target = null;
             for (AudioDeviceInfo device : audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
-                if (device.getId() == headsetDeviceId && SessionSettings.isGlassOutput(device)) {
+                boolean matches = phoneSpeaker ? device.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                        : device.getId() == headsetDeviceId && SessionSettings.isGlassOutput(device);
+                if (matches) {
                     target = new Device(device.getType(), device.getAddress());
                     break;
                 }
@@ -54,14 +64,14 @@ public final class Cv10AudioRouteService extends ICv10AudioRoute.Stub {
             for (Map.Entry<Integer, Object> strategy : strategies.entrySet()) {
                 List<Device> preferred = policy.preferred(strategy.getValue());
                 boolean excluded = policy.excluded(strategy.getValue(), target);
-                if (headset ? preferred.equals(java.util.Collections.singletonList(target)) && !excluded : excluded) continue;
+                if (prefer ? preferred.equals(java.util.Collections.singletonList(target)) && !excluded : excluded) continue;
                 JSONArray previous = new JSONArray();
                 for (Device device : preferred) previous.put(device.toJson());
                 changes.put(new JSONObject().put("id", strategy.getKey()).put("preferred", previous)
                         .put("excluded", excluded));
             }
             if (changes.length() == 0) return "";
-            return new JSONObject().put("headset", headset).put("target", target.toJson())
+            return new JSONObject().put("headset", prefer).put("target", target.toJson())
                     .put("changes", changes).toString();
         } catch (ReflectiveOperationException | JSONException | RuntimeException e) {
             Log.w(TAG, "Android media routing is unavailable", e);
