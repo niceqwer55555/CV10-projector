@@ -278,9 +278,8 @@ public final class MainActivity extends Activity {
     }
 
     private void scanControllers() {
-        if (checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED
-                || !Cv10ControllerLink.canConnect(this)) {
-            requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN}, BLUETOOTH);
+        if (!Compat.canBleScan(this) || !Cv10ControllerLink.canConnect(this)) {
+            requestPermissions(Compat.bleScanPermissions(), BLUETOOTH);
             return;
         }
         stopScan();
@@ -296,7 +295,7 @@ public final class MainActivity extends Activity {
             @Override public void onScanResult(int callbackType, ScanResult result) {
                 if (scan != this || result.getScanRecord() == null) return;
                 String name = result.getScanRecord().getDeviceName();
-                if (name == null && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) {
+                if (name == null && Cv10ControllerLink.canConnect(MainActivity.this)) {
                     try { name = result.getDevice().getName(); } catch (SecurityException ignored) {}
                 }
                 if (name != null) name = name.replaceAll("[\\p{Cntrl}]", "").trim();
@@ -345,8 +344,7 @@ public final class MainActivity extends Activity {
     @Override public void onRequestPermissionsResult(int request, String[] names, int[] grants) {
         super.onRequestPermissionsResult(request, names, grants);
         if (request == BLUETOOTH && MirrorService.running != null) MirrorService.running.reloadOptions();
-        if (request == BLUETOOTH && grants.length == 2 && grants[0] == PackageManager.PERMISSION_GRANTED
-                && grants[1] == PackageManager.PERMISSION_GRANTED) scanControllers();
+        if (request == BLUETOOTH && Compat.canBleScan(this) && Cv10ControllerLink.canConnect(this)) scanControllers();
     }
 
     private void editAddress() {
@@ -364,7 +362,7 @@ public final class MainActivity extends Activity {
                     }
                     setAddress(value);
                     if (!Cv10ControllerLink.canConnect(this)) {
-                        requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, BLUETOOTH);
+                        requestPermissions(Compat.bleConnectPermissions(), BLUETOOTH);
                     }
                 }).show();
     }

@@ -143,7 +143,7 @@ final class Cv10ControllerLink implements AutoCloseable {
     }
 
     static boolean canConnect(Context context) {
-        return context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED;
+        return Compat.canBleConnect(context);
     }
 
     private void start() {

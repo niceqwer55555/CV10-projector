@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package org.cv10.mirror;
 
+import android.Manifest;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Parcelable;
 
@@ -38,4 +40,39 @@ final class Compat {
     }
 
     static int mutableFlag() { return Build.VERSION.SDK_INT >= 31 ? FLAG_MUTABLE : 0; }
+
+    private static boolean granted(Context context, String permission) {
+        return context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /**
+     * Android 12+ uses BLUETOOTH_SCAN/CONNECT. Android 11 and below use the classic
+     * BLUETOOTH/BLUETOOTH_ADMIN permissions (granted at install time) and require a
+     * location permission for BLE scans.
+     */
+    static boolean canBleScan(Context context) {
+        if (Build.VERSION.SDK_INT >= 31) {
+            return granted(context, Manifest.permission.BLUETOOTH_SCAN)
+                    && granted(context, Manifest.permission.BLUETOOTH_CONNECT);
+        }
+        return granted(context, Manifest.permission.ACCESS_FINE_LOCATION)
+                || granted(context, Manifest.permission.ACCESS_COARSE_LOCATION);
+    }
+
+    static boolean canBleConnect(Context context) {
+        if (Build.VERSION.SDK_INT >= 31) return granted(context, Manifest.permission.BLUETOOTH_CONNECT);
+        return true; // Classic BLUETOOTH permission is granted at install time on API <= 30.
+    }
+
+    static String[] bleScanPermissions() {
+        if (Build.VERSION.SDK_INT >= 31) {
+            return new String[]{Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT};
+        }
+        return new String[]{Manifest.permission.ACCESS_FINE_LOCATION};
+    }
+
+    static String[] bleConnectPermissions() {
+        if (Build.VERSION.SDK_INT >= 31) return new String[]{Manifest.permission.BLUETOOTH_CONNECT};
+        return new String[]{Manifest.permission.ACCESS_FINE_LOCATION};
+    }
 }
