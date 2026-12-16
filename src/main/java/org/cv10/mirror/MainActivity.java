@@ -14,8 +14,8 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.hardware.display.DisplayManager;
 import android.hardware.usb.UsbManager;
-import android.media.projection.MediaProjectionConfig;
 import android.media.projection.MediaProjectionManager;
+import android.os.Build;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -141,7 +141,7 @@ public final class MainActivity extends Activity {
     private void refreshStatus() {
         MirrorService session = MirrorService.running;
         String notes = ((MirrorApp) getApplication()).settings.status;
-        Display phone = getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);
+        Display phone = getSystemService(DisplayManager.class).getDisplay(Compat.DEFAULT_DISPLAY);
         Display glass = MirrorService.findGlasses(this);
         boolean usb = Headset.find(getSystemService(UsbManager.class)) != null;
         StringBuilder summary = new StringBuilder(MirrorService.state);
@@ -181,7 +181,11 @@ public final class MainActivity extends Activity {
             return;
         }
         MediaProjectionManager manager = getSystemService(MediaProjectionManager.class);
-        startActivityForResult(manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay()), CAPTURE);
+        Intent capture = Build.VERSION.SDK_INT >= 34
+                ? manager.createScreenCaptureIntent(
+                        android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay())
+                : manager.createScreenCaptureIntent();
+        startActivityForResult(capture, CAPTURE);
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
@@ -209,7 +213,7 @@ public final class MainActivity extends Activity {
     }
 
     private void phoneChoices() {
-        Display phone = getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);
+        Display phone = getSystemService(DisplayManager.class).getDisplay(Compat.DEFAULT_DISPLAY);
         ArrayList<String> values = new ArrayList<>();
         values.add("");
         if (phone != null) {
@@ -323,7 +327,7 @@ public final class MainActivity extends Activity {
                 controllerStatus = "未找到 CF20，可重新搜索或填写地址";
                 return;
             }
-            String[] addresses = found.keySet().toArray(String[]::new);
+            String[] addresses = found.keySet().toArray(new String[0]);
             choose("选择 CF20", found.entrySet().stream().map(item -> item.getValue() + " · " + item.getKey())
                     .toArray(String[]::new), -1, index -> setAddress(addresses[index]));
             controllerStatus = null;

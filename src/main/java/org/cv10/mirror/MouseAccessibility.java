@@ -7,7 +7,7 @@ import android.graphics.Path;
 import android.graphics.PointF;
 import android.os.Handler;
 import android.os.Looper;
-import android.view.Display;
+
 import android.view.accessibility.AccessibilityEvent;
 
 public final class MouseAccessibility extends AccessibilityService {
@@ -59,7 +59,7 @@ public final class MouseAccessibility extends AccessibilityService {
     }
 
     private void send(GestureDescription.StrokeDescription next, boolean continues) {
-        GestureDescription gesture = new GestureDescription.Builder().setDisplayId(Display.DEFAULT_DISPLAY)
+        GestureDescription gesture = new GestureDescription.Builder().setDisplayId(Compat.DEFAULT_DISPLAY)
                 .addStroke(next).build();
         busy = true;
         boolean accepted = dispatchGesture(gesture, new GestureResultCallback() {

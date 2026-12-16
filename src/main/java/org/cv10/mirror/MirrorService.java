@@ -12,6 +12,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.os.Build;
 import android.content.pm.ServiceInfo;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
@@ -74,7 +75,7 @@ public final class MirrorService extends Service implements DisplayManager.Displ
 
     private final BroadcastReceiver usbEvents = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
-            UsbDevice device = intent.getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice.class);
+            UsbDevice device = Compat.parcelable(intent, UsbManager.EXTRA_DEVICE, UsbDevice.class);
             if (!Headset.isCv10(device) || ending) return;
             if (UsbManager.ACTION_USB_DEVICE_DETACHED.equals(intent.getAction())) {
                 stop("CV10 USB 已断开");
@@ -99,7 +100,7 @@ public final class MirrorService extends Service implements DisplayManager.Displ
         IntentFilter filter = new IntentFilter(USB_PERMISSION);
         filter.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);
         filter.addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED);
-        registerReceiver(usbEvents, filter, Context.RECEIVER_NOT_EXPORTED);
+        Compat.registerReceiver(this, usbEvents, filter, false);
         receiverRegistered = true;
         displays.registerDisplayListener(this, main);
     }
@@ -112,7 +113,7 @@ public final class MirrorService extends Service implements DisplayManager.Displ
         if (!START.equals(intent.getAction()) || projection != null || ending) return START_NOT_STICKY;
         try {
             startForeground(NOTIFICATION, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
-            Intent consent = intent.getParcelableExtra(CONSENT, Intent.class);
+            Intent consent = Compat.parcelable(intent, CONSENT, Intent.class);
             if (consent == null) throw new IllegalStateException("缺少屏幕共享授权");
             projection = getSystemService(MediaProjectionManager.class)
                     .getMediaProjection(intent.getIntExtra(RESULT, 0), consent);
@@ -121,7 +122,7 @@ public final class MirrorService extends Service implements DisplayManager.Displ
             running = this;
             state = "正在连接 CV10 外屏";
             renderer = new MirrorRenderer(main, this::stop);
-            Display phone = displays.getDisplay(Display.DEFAULT_DISPLAY);
+            Display phone = displays.getDisplay(Compat.DEFAULT_DISPLAY);
             Point size = new Point();
             phone.getRealSize(size);
             resize(size.x, size.y);
@@ -166,7 +167,7 @@ public final class MirrorService extends Service implements DisplayManager.Displ
     }
 
     private int rotation() {
-        Display phone = displays.getDisplay(Display.DEFAULT_DISPLAY);
+        Display phone = displays.getDisplay(Compat.DEFAULT_DISPLAY);
         return phone == null ? 0 : phone.getRotation();
     }
 
@@ -181,7 +182,7 @@ public final class MirrorService extends Service implements DisplayManager.Displ
             usbId = device.getDeviceId();
             Intent permission = new Intent(USB_PERMISSION).setPackage(getPackageName());
             usb.requestPermission(device, PendingIntent.getBroadcast(this, usbId, permission,
-                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE));
+                    PendingIntent.FLAG_UPDATE_CURRENT | Compat.mutableFlag()));
         }
     }
 
@@ -198,15 +199,24 @@ public final class MirrorService extends Service implements DisplayManager.Displ
         Display fallback = null;
         boolean ambiguous = false;
         for (Display display : displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)) {
-            if (!display.isValid() || display.getDisplayId() == Display.DEFAULT_DISPLAY) continue;
-            if ("HUAWEIAV03".equalsIgnoreCase(display.getName().trim())
-                    || (display.getDeviceProductInfo() != null
-                    && "HUAWEIAV03".equalsIgnoreCase(display.getDeviceProductInfo().getName()))) return display;
-            if (display.getDeviceProductInfo() == null || bestMode(display, 0) == null) continue;
+            if (!display.isValid() || display.getDisplayId() == Compat.DEFAULT_DISPLAY) continue;
+            String productName = Build.VERSION.SDK_INT >= 31 ? productName(display) : null;
+            String displayName = display.getName() == null ? "" : display.getName().trim();
+            if ("HUAWEIAV03".equalsIgnoreCase(displayName)
+                    || (productName != null && "HUAWEIAV03".equalsIgnoreCase(productName))) return display;
+            // On Android 11 getDeviceProductInfo() is unavailable, so productName is null.
+            // Fall back to the CV10 native 3200x1600 mode to identify the glass display
+            // even when the localized display name is e.g. "HDMI 屏幕".
+            if (bestMode(display, 0) == null) continue;
             ambiguous |= fallback != null;
             fallback = display;
         }
         return ambiguous ? null : fallback;
+    }
+
+    private static String productName(Display display) {
+        android.hardware.display.DeviceProductInfo info = display.getDeviceProductInfo();
+        return info == null ? null : info.getName();
     }
 
     static Display.Mode bestMode(Display display, int requestedHz) {
@@ -302,7 +312,7 @@ public final class MirrorService extends Service implements DisplayManager.Displ
     @Override public void onDisplayAdded(int id) { attachDisplay(); attachHeadset(); }
     @Override public void onDisplayRemoved(int id) { attachDisplay(); }
     @Override public void onDisplayChanged(int id) {
-        if (id == Display.DEFAULT_DISPLAY) {
+        if (id == Compat.DEFAULT_DISPLAY) {
             if (mouse != null) mouse.source(sourceWidth, sourceHeight, rotation());
         } else {
             attachDisplay();
@@ -453,8 +463,12 @@ public final class MirrorService extends Service implements DisplayManager.Displ
         private void voteForRate() {
             if (surface == null || !surface.isValid()) return;
             try {
-                surface.setFrameRate(requestedRate, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
-                        Surface.CHANGE_FRAME_RATE_ALWAYS);
+                if (Build.VERSION.SDK_INT >= 31) {
+                    surface.setFrameRate(requestedRate, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
+                            Surface.CHANGE_FRAME_RATE_ALWAYS);
+                } else {
+                    surface.setFrameRate(requestedRate, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
+                }
             } catch (IllegalStateException ignored) {
                 // The holder callback will vote again on its replacement surface.
             }
