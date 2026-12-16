@@ -23,7 +23,7 @@ final class ControllerMouse implements Cv10ControllerLink.Listener, AutoCloseabl
     private Orientation anchor;
     private boolean initialized, triggerDown, dragging, homeLong, padActive, closed, visible, calibrating, connected;
     private int lastButtons, touchY;
-    private long lastScroll, lastReportMs;
+    private long lastScroll, lastReportMs, lastDebugMs;
     private float x = 0.5f, y = 0.5f, pressX, pressY;
     private int width, height;
     private int rotation;
@@ -63,10 +63,20 @@ final class ControllerMouse implements Cv10ControllerLink.Listener, AutoCloseabl
         main.removeCallbacks(timeout);
         main.postDelayed(timeout, 300);
         Cv10ControllerReport report = sample.report;
+        long nowDebug = SystemClock.uptimeMillis();
+        if (nowDebug - lastDebugMs >= 2000) {
+            lastDebugMs = nowDebug;
+            Log.i("Cv10Mirror", "CF20 input raw=0x" + Integer.toHexString(report.rawButtons)
+                    + " buttons=0x" + Integer.toHexString(report.buttons)
+                    + " init=" + initialized + " orient=" + report.orientationValid
+                    + " a11y=" + (MouseAccessibility.connected != null)
+                    + " w/h=" + width + "x" + height);
+        }
         if (!initialized) {
             if (report.buttons != 0) return;
             initialized = true;
             lastButtons = 0;
+            Log.i("Cv10Mirror", "CF20 input gate passed, pointer active");
         }
         updatePointer(report);
         MouseAccessibility output = MouseAccessibility.connected;

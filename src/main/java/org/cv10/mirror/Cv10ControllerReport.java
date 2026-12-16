@@ -10,8 +10,13 @@ final class Cv10ControllerReport {
     static final int VOLUME_UP = 0x08;
     static final int HOME = 0x10;
     static final int BACK = 0x20;
+    // CF20 sets unrelated upper bits even when no physical button is held. Without this
+    // mask the buttons byte is never zero, so ControllerMouse never leaves its
+    // "initialized" gate and every input report is silently dropped.
+    private static final int BUTTON_MASK = TRIGGER | CONFIRM | VOLUME_DOWN | VOLUME_UP | HOME | BACK;
 
     final int buttons;
+    final int rawButtons;
     final float x, y, z, w;
     final float accelX, accelY, accelZ;
     final float gyroX, gyroY, gyroZ;
@@ -20,7 +25,8 @@ final class Cv10ControllerReport {
     final boolean figureEightDone, stillnessDone;
 
     private Cv10ControllerReport(byte[] data) {
-        buttons = data[0] & 0xff;
+        rawButtons = data[0] & 0xff;
+        buttons = rawButtons & BUTTON_MASK;
         x = s16be(data, 1) / 32767f;
         y = -s16be(data, 3) / 32767f;
         z = s16be(data, 7) / 32767f;
