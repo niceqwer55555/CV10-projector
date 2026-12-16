@@ -7,6 +7,7 @@ import android.graphics.Path;
 import android.graphics.PointF;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 
 import android.view.accessibility.AccessibilityEvent;
 
@@ -18,7 +19,10 @@ public final class MouseAccessibility extends AccessibilityService {
     private final PointF desired = new PointF();
     private boolean busy, dragging;
 
-    @Override protected void onServiceConnected() { connected = this; }
+    @Override protected void onServiceConnected() {
+        Log.i("Cv10Mirror", "MouseAccessibility onServiceConnected");
+        connected = this;
+    }
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {}
     @Override public void onInterrupt() { endDrag(); }
 
